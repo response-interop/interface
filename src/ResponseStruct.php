@@ -59,8 +59,9 @@ interface ResponseStruct
      *
      * - Notes:
      *
-     *     - **The `$body` may be a string, a _Stringable_ object, or some other
-     *       content source.** The single most common kind of body content is an
+     *     - **The `$body` may be a string, a _Stringable_ object, or a
+     *       [_ResponseBodyHandler_][] for some other content source.** The
+     *       single most common kind of body content is an
      *       in-memory string. However, there are other common kinds of content,
      *       such as when sending a large file for download, at which point a
      *       [_ResponseBodyHandler_][] instance affords improved resource management

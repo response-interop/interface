@@ -22,6 +22,8 @@ This package defines the following interfaces:
 
 - [_ResponseStruct_][] encapsulates the server response.
 
+- [_ResponseStructFactory_][] affords creating a new [_ResponseStruct_][] instance.
+
 - [_ResponseHeadersCollection_][] encapsulates the headers for the response, including affordances for cookie management.
 
 - [_ResponseBodyHandler_][] affords management of non-string, resource-intensive, or header-modifying content.
@@ -42,9 +44,10 @@ Notes:
   afforded readonly or immutable response objects.
 
 - **Whereas PHP sends-as-it-goes, Response-Interop collects-then-sends.**
-  For example, PHP sends a header at the moment the [`header()`][] function
-  is called. In contrast, Response-Interop buffers the header specifications,
-  and sends them only when the `sendResponse()` method is called.
+  For example, PHP sends the headers from [`header()`][] as soon as any
+  output goes out. In contrast, Response-Interop buffers the header
+  specifications, and sends them only when the `sendResponse()` method is
+  called.
 
 ### _ResponseStruct_
 
@@ -96,12 +99,51 @@ Notes:
 
     - Notes:
 
-        - **The `$body` may be a string, a _Stringable_ object, or some other
-          content source.** The single most common kind of body content is an
+        - **The `$body` may be a string, a _Stringable_ object, or a
+          [_ResponseBodyHandler_][] for some other content source.** The
+          single most common kind of body content is an
           in-memory string. However, there are other common kinds of content,
           such as when sending a large file for download, at which point a
           [_ResponseBodyHandler_][] instance affords improved resource management
           and response modification.
+
+### _ResponseStructFactory_
+
+[_ResponseStructFactory_][] affords creating a new [_ResponseStruct_][]
+instance.
+
+#### _ResponseStructFactory_ Methods
+
+- ```php
+  public function newResponse() : ResponseStruct;
+  ```
+    - Creates a new [_ResponseStruct_][] instance.
+
+    - Directives:
+
+        - Every call MUST return a new instance of [_ResponseStruct_][].
+
+        - Implementations MUST return a [_ResponseStruct_][] that is, when
+          returned, fully independent of every other [_ResponseStruct_][],
+          such that a change to the state of one does not affect the state
+          of any other.
+
+    - Notes:
+
+        - **Independence is a matter of effects, not of objects.** Sharing
+          can be indirect: responses that share a
+          [_ResponseHeadersCollection_][] or a body object leak into each
+          other, as do bodies that are separate objects but hold the same
+          resource. Cloning can share too, since PHP's `clone` is shallow:
+          a factory that clones a prototype needs to give each copy its own
+          [_ResponseHeadersCollection_][], and its own body unless the body
+          is deeply immutable.
+
+        - **The initial values are implementation-specific.** A factory
+          might return a response with no headers and an empty body.
+          Alternatively, it might pre-populate application-wide defaults,
+          such as a `content-type` header or security-related headers, so
+          that every new response starts with them.
 
 ### _ResponseHeadersCollection_
 
@@ -134,6 +176,13 @@ including affordances for cookie management.
 
     - **Header values cannot be blank.** If `trim($value) === ''` then
       the `$value` is blank.
+
+    - **Header values are best checked for line breaks and null bytes.**
+      PHP's [`header()`][] drops a header whose value contains CR, LF, or
+      NUL, with only a warning, though it trims a trailing CR or LF. The
+      problem thus surfaces only at sending time. The MAY-validate
+      directive above covers header values, so an implementation can
+      reject such a value when it is set.
 
     - **Cookies and `set-cookie` headers are kept synchronized.** All
       cookies set via `setHeader('set-cookie', ...)`,
@@ -199,6 +248,15 @@ including affordances for cookie management.
           cannot be retained in such a way, implementations MUST throw a
           [_ResponseThrowable_][].
 
+    - Notes:
+
+        - **Adding a `set-cookie` header sets that cookie.** Other headers
+          keep every value added, but cookies are retrieved by name, one
+          cookie per name. So `addHeader('set-cookie', ...)` behaves as
+          `setCookie()` does: the cookie joins the existing cookies,
+          replacing any of the same name. Adding `foo=2` after `foo=1` and
+          `bar=1` leaves `foo=2` and `bar=1`.
+
 - ```php
   public function hasHeader(response_header_field_string $field) : bool;
   ```
@@ -238,13 +296,13 @@ including affordances for cookie management.
           headers; i.e., a single value. This reduces the occurrence of
           the idiom `getHeader('field-name')[0]`. If consumers require the
           return to be an array regardless of the number of values, they
-          may cast the return to `(array)`.
+          may cast the return to `(array)`. For `set-cookie`, the cast keys
+          a single cookie as `0`, not by name; `getCookiesAsStrings()`
+          always keys by name.
 
         - **Cookies are always returned as strings.** This is to keep the
           return types consistent for all headers, such that the returned
-          values can be used directly in [`header()`][] calls if needed. In
-          practical terms, the implementation should use
-          `getCookiesAsStrings()` as the source for `set-cookie` values.
+          values can be used directly in [`header()`][] calls if needed.
 
 - ```php
   public function unsetHeader(response_header_field_string $field) : void;
@@ -284,9 +342,7 @@ including affordances for cookie management.
 
         - **Cookies are always returned as strings.** This is to keep the
           return types consistent for all headers, such that the returned
-          values can be used directly in [`header()`][] calls if needed. In
-          practical terms, the implementation should use
-          `getCookiesAsStrings()` as the source for `set-cookie` values.
+          values can be used directly in [`header()`][] calls if needed.
 
 - ```php
   public function unsetHeaders() : void;
@@ -314,6 +370,12 @@ including affordances for cookie management.
           `getCookieAsString()`).
 
         - Implementations MUST NOT encode the arguments.
+
+    - Notes:
+
+        - **Encoding here means URL-encoding the name or value.** Both are
+          retained as given; any encoding happens when the `set-cookie`
+          string is composed. Lower-casing attribute names is not encoding.
 
 - ```php
   public function hasCookie(response_cookie_name_string $name) : bool;
@@ -435,6 +497,11 @@ resource-intensive, or header-modifying content.
   ```
     - Modifies the `$response` as appropriate for the body content.
 
+    - Directives:
+
+        - Implementations SHOULD NOT replace the `$body` of the `$response`
+          with a different value.
+
     - Notes:
 
         - **The content source or implementation may carry information relevant
@@ -450,6 +517,12 @@ resource-intensive, or header-modifying content.
           Such information might best be recorded in the response only at the
           time of sending. This method affords the opportunity to do so in a
           content-specific fashion.
+
+        - **A handler can change what it sends.** Senders call this method on
+          the body they are about to send, and might not send a different
+          body set in its place. Instead, the handler can change its own
+          output; for example, after setting a `304` status, its
+          `sendResponseBody()` can send nothing.
 
 - ```php
   public function sendResponseBody(ResponseBodySenderService $bodySender) : void;
@@ -517,8 +590,12 @@ It does so in two ways, allowing conversion between two representations:
           and captured into the `response_cookie_array`, such as `SameSite` and
           `Partitioned`.
 
-        - **The parsed cookie name and value are to be decoded.** Typically
-          this means using [`urldecode()`][].
+        - **The parsed cookie name and value are to be decoded.** For the
+          value, this typically means [`rawurldecode()`][], which is how PHP
+          fills `$_COOKIE`; [`urldecode()`][] would turn the `+` in a Base64
+          value such as `abc+def` into a space. PHP does not decode names at
+          all, so `a%20b` stays `a%20b`, and the appropriate decoding for a
+          name is typically none.
 
         - **Some attributes do not have values.** For example, the `HttpOnly`
           attribute is defined as having no accompanying value (i.e., it has no
@@ -529,10 +606,10 @@ It does so in two ways, allowing conversion between two representations:
           missing, and thus should not be present in the `response_cookie_array`.
 
           Note that this is different from an attribute having an empty value.
-          For example, `expires=;` has an empty value, and so should be
-          represented as an empty string: `['expires' => '']`. (This is an
-          invalid value for `expires` and so implementations may treat it as
-          missing.)
+          For example, `expires=;` has an empty value. An implementation that
+          does not validate attributes represents it as an empty string,
+          `['expires' => '']`; one that does may treat it as missing, since an
+          empty value is invalid for `expires`.
 
 - ```php
   public function composeResponseCookieString(
@@ -559,8 +636,21 @@ It does so in two ways, allowing conversion between two representations:
           composed into the `response_header_value_string`, such as `SameSite`
           and `Partitioned`.
 
-        - **The cookie name and value are to be encoded.** Typically this
-          means using [`urlencode()`][].
+        - **The cookie name and value are to be encoded.** For the value,
+          this typically means [`rawurlencode()`][], as [`setcookie()`][]
+          uses; [`urlencode()`][] would encode a space as `+`, which
+          `$_COOKIE` does not decode back, so `a b` would return as `a+b`.
+          [`setcookie()`][] does not encode names at all, and rejects a name
+          containing `=`, `,`, `;`, or whitespace. So the appropriate
+          encoding for a name is typically none; an encoded `foo%5Bbar%5D`
+          would not reach `$_COOKIE` as the array cookie `foo[bar]`.
+
+        - **An unencoded name can change the cookie's meaning.** A name
+          containing `=` or `;` moves where the name ends and the
+          attributes begin: `foo=bar` would be read as the cookie `foo`, and
+          `x=1; Domain=example.com; y` as the cookie `x` with a `Domain`
+          attribute. Implementations should reject such a name rather than
+          compose it.
 
 ### _ResponseSenderService_
 
@@ -593,6 +683,34 @@ It does so in two ways, allowing conversion between two representations:
           the response.
 
     - Notes:
+
+        - **PHP may set headers itself.** [`header()`][] replaces an
+          earlier header of the same name by default, even one that PHP or
+          other code queued before sending began. With the default
+          `session.cache_limiter`, [`session_start()`][] queues
+          `Cache-Control`, `Expires`, and `Pragma`, plus a `Set-Cookie` when
+          it issues a new session ID. Sending each field's first value with
+          replacement, and later values without, lets the response's own
+          values take the place of those. Sending `set-cookie` without
+          replacement lets earlier cookies, such as the session cookie,
+          still go out.
+
+        - **PHP adds a charset to a lower-case `text/*` content type that
+          lacks one.** `content-type: text/plain` goes out as
+          `Content-type: text/plain;charset=UTF-8`, using the
+          `default_charset` ini setting, which is also why a lower-case
+          field name is not always possible. PHP leaves a value with a
+          lower-case `charset=` alone, but appends its own after `Charset=`.
+          With no content type set at all, PHP sends
+          `Content-type: text/html; charset=UTF-8` by default, from
+          `default_mimetype` and `default_charset`.
+
+        - **Send the status line after the headers.** [`header()`][]
+          changes the status code on seeing some headers: `location` sets a
+          redirect status, typically 302, unless the status is already 201
+          or 3xx; `www-authenticate` sets 401. A status line sent after the
+          headers keeps the response's own status code, so a response that
+          redirects needs to set its own redirect status.
 
         - **Prefer writing a `string` or `Stringable` body to a resource
           over calling [`echo`][], [`print`][], etc.** For example, calling
@@ -666,9 +784,14 @@ It does so in two ways, allowing conversion between two representations:
     - Notes:
 
         - **The method signature is subtly different from related streaming
-          functions in PHP.** Whereas [`stream_copy_to_stream()`][] defaults
-          to `$offset = 0`, and [`stream_get_contents()`][] defaults to
-          `-1`, the default here is `null`.
+          functions in PHP.** All three default to the current pointer
+          position, but each uses a different `$offset` value for it: `null`
+          here, `-1` for [`stream_get_contents()`][], and `0` for
+          [`stream_copy_to_stream()`][]. So `0` means "start at the
+          beginning" here but "do not seek" to
+          [`stream_copy_to_stream()`][]; an implementation that passes the
+          `$offset` through to it needs to [`rewind()`][] the resource
+          itself when the `$offset` is `0`.
 
         - **By default, do not move the starting pointer position.** Some
           implementations attempt to [`rewind()`][] the resource before
@@ -683,6 +806,18 @@ It does so in two ways, allowing conversion between two representations:
           Alternatively, consumers might [`rewind()`][] the resource
           themselves before sending.
 
+        - **Not every resource can seek.** On a pipe, a socket, or a piped
+          `php://stdin`, an `$offset` other than `null` may fail, in which
+          case the implementation throws a [_ResponseThrowable_][].
+
+        - **Whoever opens the resource usually closes it.** Implementers
+          might expect the sender to close the `$content` once it is sent.
+          However, the code that opened it may still need it; for example,
+          a [_ResponseBodyHandler_][] might send a file in several parts,
+          or close the file itself after sending. In short, the sender
+          generally leaves the `$content` open, with its pointer just after
+          the last byte sent.
+
 - ```php
   public function flushResponse() : void;
   ```
@@ -691,7 +826,13 @@ It does so in two ways, allowing conversion between two representations:
     - Notes:
 
         - **This is an equivalent to [`flush()`][].** It may be useful when
-          sending content with `Transfer-Encoding: chunked`.
+          sending content with `Transfer-Encoding: chunked`. Note that
+          [`flush()`][] leaves PHP's own output buffers alone, so when
+          [`ob_start()`][] or the `output_buffering` ini setting is in
+          effect, an implementation can call [`ob_flush()`][] as part of
+          `flushResponse()`, to send the entire chunk. With nested buffers,
+          [`ob_flush()`][] moves the chunk down only one level; sending it
+          further would mean ending buffers that other code may still use.
 
 ### _ResponseThrowable_
 
@@ -744,7 +885,7 @@ It adds no class members.
 
 - ```
   response_headers_array array<
-      response_header_field_string,
+      int|response_header_field_string,
       response_header_value_string|response_header_value_string[]
   >
   ```
@@ -755,7 +896,7 @@ It adds no class members.
 
 - ```
   response_named_cookie_arrays array<
-      response_cookie_name_string,
+      int|response_cookie_name_string,
       response_cookie_array
   >
   ```
@@ -763,7 +904,7 @@ It adds no class members.
 
 - ```
   response_named_cookie_strings array<
-      response_cookie_name_string,
+      int|response_cookie_name_string,
       response_header_value_string
   >
   ```
@@ -771,6 +912,16 @@ It adds no class members.
 
 - `response_status_code_int`
     - An `int` specifying an HTTP response code.
+
+- Notes:
+
+    - **Header field and cookie name keys may be `int`.** PHP turns a
+      decimal-integer string key into an integer, so a cookie named
+      `'123'` is keyed as `123`. Header fields are affected only in an
+      implementation that accepts such a field name, which the field-name
+      guidance in [_ResponseHeadersCollection_][] discourages. Under
+      `strict_types`, such a key needs a `(string)` cast before it goes
+      back to a method that takes a `string`.
 
 ## Implementations
 
@@ -860,6 +1011,40 @@ attempt to resolve those differences.
 
 Implementors desiring a reason phrase are encouraged to add one appropriate for
 the status code, perhaps in their `sendResponse()` logic.
+
+### Why is there a separate _ResponseStructFactory_?
+
+Of the 13 researched projects, 11 create one response object per request, in
+framework code or in a service container, and share it with the code that
+handles the request. The remaining 2 (Symfony and Tempest) have each
+controller create and return its own response. Only 1 (Aura) offers a
+response factory.
+
+Contra the research, Response-Interop asserts that a separate factory interface
+is the more suitable choice, for these reasons:
+
+- **Interface-only code needs a standard way to create a response.** Code
+  typed only against the interfaces has no class name to instantiate.
+  Without a factory, it could use only the responses that other code created
+  and handed to it, so whatever wires the code together would dictate how
+  many responses exist and when they are created.
+
+- **A factory lets the application decide when to create a response.** A
+  composition root can call `newResponse()` once per request and share the
+  result. Alternatively, response-building logic can call it at the moment of
+  need.
+
+- **Creating a new response is safer than resetting an existing one.** When an
+  error occurs partway through filling in a response, Cake 2 creates a new
+  response for the error, whereas Yii 2 resets the one already in use.
+  Resetting depends on clearing everything another piece of code might have
+  set; the Yii 2 reset, for example, clears the body but keeps the headers and
+  cookies. A _ResponseStructFactory_ guarantees that each response it returns
+  is, when returned, fully independent of every other.
+
+- **A factory can centralize defaults.** An implementation can pre-populate
+  every new response with application-wide values, such as security-related
+  headers, instead of leaving each piece of code to add them.
 
 ### Why is _ResponseStruct_ not self-sending?
 
@@ -980,8 +1165,10 @@ In terms of interface design, the `set-cookie` values are more complex than most
 response headers. That difference makes appropriate typehinting more difficult
 on methods designed for *both* general headers *and* `set-cookie` headers.
 
-Further, it is useful to be able to find or replace a cookie by its name, and
-general-purpose header methods cannot accomplish that.
+Further, it is useful to work with a single cookie by its name, for example to
+check for it, to read its parts, or to remove it. The general-purpose header
+methods treat all cookies as values of one `set-cookie` header, and cannot do
+those things for one cookie alone.
 
 ### Why does _ResponseHeadersCollection_ not provide other affordance methods?
 
@@ -1013,13 +1200,14 @@ not specify affordances for other behaviors.
 
 * * *
 
-[_Exception_]: https://php.net/Throwable
+[_Exception_]: https://php.net/Exception
 [_ResponseBodyHandler_]: #responsebodyhandler
 [_ResponseBodySenderService_]: #responsebodysenderservice
 [_ResponseCookieHelperService_]: #responsecookiehelperservice
 [_ResponseHeadersCollection_]: #responseheaderscollection
 [_ResponseSenderService_]: #responsesenderservice
 [_ResponseStruct_]: #responsestruct
+[_ResponseStructFactory_]: #responsestructfactory
 [_ResponseThrowable_]: #responsethrowable
 [_ResponseTypeAliases_]: #responsetypealiases
 [_Throwable_]: https://php.net/Throwable
@@ -1027,8 +1215,13 @@ not specify affordances for other behaviors.
 [`flush()`]: https://php.net/flush
 [`fwrite()`]: https://php.net/fwrite
 [`header_register_callback()`]: https://php.net/header_register_callback
+[`ob_flush()`]: https://php.net/ob_flush
+[`ob_start()`]: https://php.net/ob_start
 [`print`]: https://php.net/print
+[`rawurldecode()`]: https://php.net/rawurldecode
+[`rawurlencode()`]: https://php.net/rawurlencode
 [`rewind()`]: https://php.net/rewind
+[`session_start()`]: https://php.net/session_start
 [`stream_get_contents()`]: https://php.net/stream_get_contents
 [`stream_copy_to_stream()`]: https://php.net/stream_copy_to_stream
 [`header()`]: https://php.net/header

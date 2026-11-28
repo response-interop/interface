@@ -32,6 +32,34 @@ interface ResponseSenderService
      *
      * - Notes:
      *
+     *     - **PHP may set headers itself.** [`header()`][] replaces an
+     *       earlier header of the same name by default, even one that PHP or
+     *       other code queued before sending began. With the default
+     *       `session.cache_limiter`, [`session_start()`][] queues
+     *       `Cache-Control`, `Expires`, and `Pragma`, plus a `Set-Cookie` when
+     *       it issues a new session ID. Sending each field's first value with
+     *       replacement, and later values without, lets the response's own
+     *       values take the place of those. Sending `set-cookie` without
+     *       replacement lets earlier cookies, such as the session cookie,
+     *       still go out.
+     *
+     *     - **PHP adds a charset to a lower-case `text/*` content type that
+     *       lacks one.** `content-type: text/plain` goes out as
+     *       `Content-type: text/plain;charset=UTF-8`, using the
+     *       `default_charset` ini setting, which is also why a lower-case
+     *       field name is not always possible. PHP leaves a value with a
+     *       lower-case `charset=` alone, but appends its own after `Charset=`.
+     *       With no content type set at all, PHP sends
+     *       `Content-type: text/html; charset=UTF-8` by default, from
+     *       `default_mimetype` and `default_charset`.
+     *
+     *     - **Send the status line after the headers.** [`header()`][]
+     *       changes the status code on seeing some headers: `location` sets a
+     *       redirect status, typically 302, unless the status is already 201
+     *       or 3xx; `www-authenticate` sets 401. A status line sent after the
+     *       headers keeps the response's own status code, so a response that
+     *       redirects needs to set its own redirect status.
+     *
      *     - **Prefer writing a `string` or `Stringable` body to a resource
      *       over calling [`echo`][], [`print`][], etc.** For example, calling
      *       [`fwrite()`][] with a `php://output` resource does exactly the

@@ -46,7 +46,7 @@ namespace ResponseInterop\Interface;
  *
  * - ```
  *   response_headers_array array<
- *       response_header_field_string,
+ *       int|response_header_field_string,
  *       response_header_value_string|response_header_value_string[]
  *   >
  *   ```
@@ -57,7 +57,7 @@ namespace ResponseInterop\Interface;
  *
  * - ```
  *   response_named_cookie_arrays array<
- *       response_cookie_name_string,
+ *       int|response_cookie_name_string,
  *       response_cookie_array
  *   >
  *   ```
@@ -65,7 +65,7 @@ namespace ResponseInterop\Interface;
  *
  * - ```
  *   response_named_cookie_strings array<
- *       response_cookie_name_string,
+ *       int|response_cookie_name_string,
  *       response_header_value_string
  *   >
  *   ```
@@ -73,6 +73,16 @@ namespace ResponseInterop\Interface;
  *
  * - `response_status_code_int`
  *     - An `int` specifying an HTTP response code.
+ *
+ * - Notes:
+ *
+ *     - **Header field and cookie name keys may be `int`.** PHP turns a
+ *       decimal-integer string key into an integer, so a cookie named
+ *       `'123'` is keyed as `123`. Header fields are affected only in an
+ *       implementation that accepts such a field name, which the field-name
+ *       guidance in [_ResponseHeadersCollection_][] discourages. Under
+ *       `strict_types`, such a key needs a `(string)` cast before it goes
+ *       back to a method that takes a `string`.
  *
  * @phpstan-type response_cookie_array array{
  *     name: response_cookie_name_string,
@@ -101,19 +111,19 @@ namespace ResponseInterop\Interface;
  * @phpstan-type response_header_value_string string
  *
  * @phpstan-type response_headers_array array<
- *     response_header_field_string,
+ *     int|response_header_field_string,
  *     response_header_value_string|response_header_value_string[]
  * >
  *
  * @phpstan-type response_http_version_string string
  *
  * @phpstan-type response_named_cookie_arrays array<
- *     response_cookie_name_string,
+ *     int|response_cookie_name_string,
  *     response_cookie_array
  * >
  *
  * @phpstan-type response_named_cookie_strings array<
- *     response_cookie_name_string,
+ *     int|response_cookie_name_string,
  *     response_header_value_string
  * >
  *

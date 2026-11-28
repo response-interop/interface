@@ -34,6 +34,13 @@ namespace ResponseInterop\Interface;
  *     - **Header values cannot be blank.** If `trim($value) === ''` then
  *       the `$value` is blank.
  *
+ *     - **Header values are best checked for line breaks and null bytes.**
+ *       PHP's [`header()`][] drops a header whose value contains CR, LF, or
+ *       NUL, with only a warning, though it trims a trailing CR or LF. The
+ *       problem thus surfaces only at sending time. The MAY-validate
+ *       directive above covers header values, so an implementation can
+ *       reject such a value when it is set.
+ *
  *     - **Cookies and `set-cookie` headers are kept synchronized.** All
  *       cookies set via `setHeader('set-cookie', ...)`,
  *       `addHeader('set-cookie', ...)`, or `setCookie()` are visible to
@@ -103,6 +110,15 @@ interface ResponseHeadersCollection
      *       cannot be retained in such a way, implementations MUST throw a
      *       [_ResponseThrowable_][].
      *
+     * - Notes:
+     *
+     *     - **Adding a `set-cookie` header sets that cookie.** Other headers
+     *       keep every value added, but cookies are retrieved by name, one
+     *       cookie per name. So `addHeader('set-cookie', ...)` behaves as
+     *       `setCookie()` does: the cookie joins the existing cookies,
+     *       replacing any of the same name. Adding `foo=2` after `foo=1` and
+     *       `bar=1` leaves `foo=2` and `bar=1`.
+     *
      * @param response_header_field_string $field
      * @param response_header_value_string $value
      */
@@ -145,13 +161,13 @@ interface ResponseHeadersCollection
      *       headers; i.e., a single value. This reduces the occurrence of
      *       the idiom `getHeader('field-name')[0]`. If consumers require the
      *       return to be an array regardless of the number of values, they
-     *       may cast the return to `(array)`.
+     *       may cast the return to `(array)`. For `set-cookie`, the cast keys
+     *       a single cookie as `0`, not by name; `getCookiesAsStrings()`
+     *       always keys by name.
      *
      *     - **Cookies are always returned as strings.** This is to keep the
      *       return types consistent for all headers, such that the returned
-     *       values can be used directly in [`header()`][] calls if needed. In
-     *       practical terms, the implementation should use
-     *       `getCookiesAsStrings()` as the source for `set-cookie` values.
+     *       values can be used directly in [`header()`][] calls if needed.
      *
      * @param response_header_field_string $field
      * @return null|response_header_value_string|response_header_value_string[]
@@ -196,9 +212,7 @@ interface ResponseHeadersCollection
      *
      *     - **Cookies are always returned as strings.** This is to keep the
      *       return types consistent for all headers, such that the returned
-     *       values can be used directly in [`header()`][] calls if needed. In
-     *       practical terms, the implementation should use
-     *       `getCookiesAsStrings()` as the source for `set-cookie` values.
+     *       values can be used directly in [`header()`][] calls if needed.
      *
      * @return response_headers_array
      */
@@ -224,6 +238,12 @@ interface ResponseHeadersCollection
      *       `getCookieAsString()`).
      *
      *     - Implementations MUST NOT encode the arguments.
+     *
+     * - Notes:
+     *
+     *     - **Encoding here means URL-encoding the name or value.** Both are
+     *       retained as given; any encoding happens when the `set-cookie`
+     *       string is composed. Lower-casing attribute names is not encoding.
      *
      * @param response_cookie_name_string $name
      * @param response_cookie_value_string $value

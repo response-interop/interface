@@ -1,5 +1,22 @@
 # Change Log
 
+## 1.1.0
+
+- Added _ResponseStructFactory_.
+
+- Widened the keys of `response_headers_array`, `response_named_cookie_arrays`,
+  and `response_named_cookie_strings` to allow `int`, since PHP turns
+  decimal-integer string keys into integers.
+
+- Added a SHOULD NOT on `ResponseBodyHandler::prepareResponse()` replacing the
+  response `$body`.
+
+- Added and clarified Notes, from blind implementation rounds, on header
+  values, `set-cookie` handling, cookie name encoding, sending order and PHP's
+  own headers, stream offsets and ownership, and output buffering.
+
+- Documentation refinements.
+
 ## 1.0.0
 
 First stable release.

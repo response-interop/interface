@@ -28,6 +28,11 @@ interface ResponseBodyHandler
     /**
      * Modifies the `$response` as appropriate for the body content.
      *
+     * - Directives:
+     *
+     *     - Implementations SHOULD NOT replace the `$body` of the `$response`
+     *       with a different value.
+     *
      * - Notes:
      *
      *     - **The content source or implementation may carry information relevant
@@ -43,6 +48,12 @@ interface ResponseBodyHandler
      *       Such information might best be recorded in the response only at the
      *       time of sending. This method affords the opportunity to do so in a
      *       content-specific fashion.
+     *
+     *     - **A handler can change what it sends.** Senders call this method on
+     *       the body they are about to send, and might not send a different
+     *       body set in its place. Instead, the handler can change its own
+     *       output; for example, after setting a `304` status, its
+     *       `sendResponseBody()` can send nothing.
      */
     public function prepareResponse(ResponseStruct $response) : void;
 

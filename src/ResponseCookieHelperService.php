@@ -51,8 +51,12 @@ interface ResponseCookieHelperService
      *       and captured into the `response_cookie_array`, such as `SameSite` and
      *       `Partitioned`.
      *
-     *     - **The parsed cookie name and value are to be decoded.** Typically
-     *       this means using [`urldecode()`][].
+     *     - **The parsed cookie name and value are to be decoded.** For the
+     *       value, this typically means [`rawurldecode()`][], which is how PHP
+     *       fills `$_COOKIE`; [`urldecode()`][] would turn the `+` in a Base64
+     *       value such as `abc+def` into a space. PHP does not decode names at
+     *       all, so `a%20b` stays `a%20b`, and the appropriate decoding for a
+     *       name is typically none.
      *
      *     - **Some attributes do not have values.** For example, the `HttpOnly`
      *       attribute is defined as having no accompanying value (i.e., it has no
@@ -63,10 +67,10 @@ interface ResponseCookieHelperService
      *       missing, and thus should not be present in the `response_cookie_array`.
      *
      *       Note that this is different from an attribute having an empty value.
-     *       For example, `expires=;` has an empty value, and so should be
-     *       represented as an empty string: `['expires' => '']`. (This is an
-     *       invalid value for `expires` and so implementations may treat it as
-     *       missing.)
+     *       For example, `expires=;` has an empty value. An implementation that
+     *       does not validate attributes represents it as an empty string,
+     *       `['expires' => '']`; one that does may treat it as missing, since an
+     *       empty value is invalid for `expires`.
      *
      * @param response_header_value_string $setCookieString
      * @return ?response_cookie_array
@@ -94,8 +98,21 @@ interface ResponseCookieHelperService
      *       composed into the `response_header_value_string`, such as `SameSite`
      *       and `Partitioned`.
      *
-     *     - **The cookie name and value are to be encoded.** Typically this
-     *       means using [`urlencode()`][].
+     *     - **The cookie name and value are to be encoded.** For the value,
+     *       this typically means [`rawurlencode()`][], as [`setcookie()`][]
+     *       uses; [`urlencode()`][] would encode a space as `+`, which
+     *       `$_COOKIE` does not decode back, so `a b` would return as `a+b`.
+     *       [`setcookie()`][] does not encode names at all, and rejects a name
+     *       containing `=`, `,`, `;`, or whitespace. So the appropriate
+     *       encoding for a name is typically none; an encoded `foo%5Bbar%5D`
+     *       would not reach `$_COOKIE` as the array cookie `foo[bar]`.
+     *
+     *     - **An unencoded name can change the cookie's meaning.** A name
+     *       containing `=` or `;` moves where the name ends and the
+     *       attributes begin: `foo=bar` would be read as the cookie `foo`, and
+     *       `x=1; Domain=example.com; y` as the cookie `x` with a `Domain`
+     *       attribute. Implementations should reject such a name rather than
+     *       compose it.
      *
      * @param response_cookie_array $cookie
      * @return response_header_value_string

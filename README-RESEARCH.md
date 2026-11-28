@@ -498,6 +498,42 @@ ZF1:
 
 ## Response As A Whole
 
+### Creation
+
+|           | Created by                          | Handlers obtain it via            |
+| --------- | ----------------------------------- | --------------------------------- |
+| aura      | DI container, as a shared service   | injection                         |
+| cake2     | bootstrap script                    | controller constructor            |
+| ci3       | core bootstrap, as a singleton      | `$this->output`                   |
+| flight    | engine registry, as a shared object | `Flight::response()`              |
+| horde     | runner, through the injector        | `processRequest()` argument       |
+| klein     | dispatcher                          | route callback argument           |
+| phalcon   | DI container, as a shared service   | DI container lookup               |
+| slim2     | container, as a singleton           | `$app->response()`                |
+| symfony   | controller, at the moment of need   | (returned to the kernel)          |
+| tempest   | controller, at the moment of need   | (returned to the router)          |
+| yaf       | dispatcher                          | `getResponse()`                   |
+| yii2      | application, as a shared component  | `Yii::$app->getResponse()`        |
+| zf1       | front controller                    | action controller `getResponse()` |
+
+- Aura: cf. `WebFactory::newResponse()`
+
+- Cake2, Klein, Phalcon, Yii2: an action may return its own response, which replaces the shared one
+
+- Cake2: the exception renderer creates a new response for the error page
+
+- Flight: creates a new request and response on each `start()`, for test suites and async platforms
+
+- Symfony: the kernel creates an empty `204` response for a `void` controller
+
+- Yii2: the error handler resets the shared response (body only; headers and cookies remain), or creates a new one if there is none
+
+11/13 create one response per request in framework code or a container, and share it with the handlers.
+
+2/13 (symfony, tempest) have the handler create the response and return it.
+
+1/13 (aura) offers a response factory.
+
 ### Send/Sent
 
 |           | Send                            | Sent            | Sender                               |

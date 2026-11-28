@@ -28,9 +28,10 @@ Notes:
   afforded readonly or immutable response objects.
 
 - **Whereas PHP sends-as-it-goes, Response-Interop collects-then-sends.**
-  For example, PHP sends a header at the moment the [`header()`][] function
-  is called. In contrast, Response-Interop buffers the header specifications,
-  and sends them only when the `sendResponse()` method is called.
+  For example, PHP sends the headers from [`header()`][] as soon as any
+  output goes out. In contrast, Response-Interop buffers the header
+  specifications, and sends them only when the `sendResponse()` method is
+  called.
 
 {{= docs }}
 
@@ -123,6 +124,40 @@ attempt to resolve those differences.
 
 Implementors desiring a reason phrase are encouraged to add one appropriate for
 the status code, perhaps in their `sendResponse()` logic.
+
+### Why is there a separate _ResponseStructFactory_?
+
+Of the 13 researched projects, 11 create one response object per request, in
+framework code or in a service container, and share it with the code that
+handles the request. The remaining 2 (Symfony and Tempest) have each
+controller create and return its own response. Only 1 (Aura) offers a
+response factory.
+
+Contra the research, Response-Interop asserts that a separate factory interface
+is the more suitable choice, for these reasons:
+
+- **Interface-only code needs a standard way to create a response.** Code
+  typed only against the interfaces has no class name to instantiate.
+  Without a factory, it could use only the responses that other code created
+  and handed to it, so whatever wires the code together would dictate how
+  many responses exist and when they are created.
+
+- **A factory lets the application decide when to create a response.** A
+  composition root can call `newResponse()` once per request and share the
+  result. Alternatively, response-building logic can call it at the moment of
+  need.
+
+- **Creating a new response is safer than resetting an existing one.** When an
+  error occurs partway through filling in a response, Cake 2 creates a new
+  response for the error, whereas Yii 2 resets the one already in use.
+  Resetting depends on clearing everything another piece of code might have
+  set; the Yii 2 reset, for example, clears the body but keeps the headers and
+  cookies. A _ResponseStructFactory_ guarantees that each response it returns
+  is, when returned, fully independent of every other.
+
+- **A factory can centralize defaults.** An implementation can pre-populate
+  every new response with application-wide values, such as security-related
+  headers, instead of leaving each piece of code to add them.
 
 ### Why is _ResponseStruct_ not self-sending?
 
@@ -243,8 +278,10 @@ In terms of interface design, the `set-cookie` values are more complex than most
 response headers. That difference makes appropriate typehinting more difficult
 on methods designed for *both* general headers *and* `set-cookie` headers.
 
-Further, it is useful to be able to find or replace a cookie by its name, and
-general-purpose header methods cannot accomplish that.
+Further, it is useful to work with a single cookie by its name, for example to
+check for it, to read its parts, or to remove it. The general-purpose header
+methods treat all cookies as values of one `set-cookie` header, and cannot do
+those things for one cookie alone.
 
 ### Why does _ResponseHeadersCollection_ not provide other affordance methods?
 
@@ -276,13 +313,14 @@ not specify affordances for other behaviors.
 
 * * *
 
-[_Exception_]: https://php.net/Throwable
+[_Exception_]: https://php.net/Exception
 [_ResponseBodyHandler_]: #responsebodyhandler
 [_ResponseBodySenderService_]: #responsebodysenderservice
 [_ResponseCookieHelperService_]: #responsecookiehelperservice
 [_ResponseHeadersCollection_]: #responseheaderscollection
 [_ResponseSenderService_]: #responsesenderservice
 [_ResponseStruct_]: #responsestruct
+[_ResponseStructFactory_]: #responsestructfactory
 [_ResponseThrowable_]: #responsethrowable
 [_ResponseTypeAliases_]: #responsetypealiases
 [_Throwable_]: https://php.net/Throwable
@@ -290,8 +328,13 @@ not specify affordances for other behaviors.
 [`flush()`]: https://php.net/flush
 [`fwrite()`]: https://php.net/fwrite
 [`header_register_callback()`]: https://php.net/header_register_callback
+[`ob_flush()`]: https://php.net/ob_flush
+[`ob_start()`]: https://php.net/ob_start
 [`print`]: https://php.net/print
+[`rawurldecode()`]: https://php.net/rawurldecode
+[`rawurlencode()`]: https://php.net/rawurlencode
 [`rewind()`]: https://php.net/rewind
+[`session_start()`]: https://php.net/session_start
 [`stream_get_contents()`]: https://php.net/stream_get_contents
 [`stream_copy_to_stream()`]: https://php.net/stream_copy_to_stream
 [`header()`]: https://php.net/header
